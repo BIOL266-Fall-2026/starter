@@ -1,0 +1,297 @@
+---
+title: "BIOL266_Lab12_Assignment"
+output:
+  pdf_document: default
+  html_document: default
+date: "2026-11-26"
+---
+
+```{r}
+remove(list=ls())
+library(ape)
+library(phytools)
+library(phangorn)
+library(nlme)
+```
+
+Salamanders (order Caudata) are more diverse in eastern North America than
+anywhere else on Earth. New York is home to more than a dozen species, from
+the red-backed salamander, which is only a few centimeters long and one of
+the most abundant vertebrates in northeastern forests, to the hellbender, a
+river-dwelling giant that can exceed half a meter in length. Salamanders also
+differ in how they develop. Many species, like frogs, have an aquatic larval
+stage, but many of the lungless salamanders (family Plethodontidae, which
+contains about two-thirds of all salamander species) lay their eggs on land,
+and their young hatch as miniature adults. This is called direct development.
+How fast has body size evolved in salamanders, and how often has their life
+cycle changed? In this lab, we will estimate rates of evolution for a
+continuous and a discrete character using the Brownian motion and Mk models,
+and then test whether the two characters are related.
+
+The dataset for this lab includes a time-calibrated phylogeny of 190
+salamander species (`salamander_tree.tre`, with branch lengths in millions of
+years), and the family, body size (snout-vent length, or SVL, in millimeters),
+and developmental mode of each species (`salamander_data.csv`). The tree and
+body sizes are distributed with the R package `geiger` (Pennell et al. 2014),
+and the developmental modes come from the AmphiBIO database (Oliveira et al.
+2017). Both files are in your assignment folder.
+
+Pennell, M. W., et al. (2014). geiger v2.0: an expanded suite of methods for
+fitting macroevolutionary models to phylogenetic trees. *Bioinformatics*,
+30(15), 2216-2218. https://doi.org/10.1093/bioinformatics/btu181
+
+Oliveira, B. F., São-Pedro, V. A., Santos-Barrera, G., Penone, C., & Costa,
+G. C. (2017). AmphiBIO, a global database for amphibian ecological traits.
+*Scientific Data*, 4, 170123. https://doi.org/10.1038/sdata.2017.123
+
+## Estimating the Brownian motion rate
+
+In lecture 20, we saw that the Brownian motion model has a single rate
+parameter, $\sigma^2$, which describes how quickly the variance of a trait
+builds up through time. To see how it is estimated from data, we'll start
+with a subtree of five species that can all be found in New York: the
+two-lined salamander (*Eurycea bislineata*), red-backed salamander (*Plethodon
+cinereus*), northern dusky salamander (*Desmognathus fuscus*), spotted
+salamander (*Ambystoma maculatum*), and hellbender (*Cryptobranchus
+alleganiensis*). As in Lab 11, the branch lengths have been rounded to the
+nearest million years, and the trait values are the natural log of SVL
+rounded to two decimal places. Run the chunk to load them:
+
+```{r}
+sal_sub_tree <- ape::read.tree(text = "(((Eurycea_bislineata:109,(Plethodon_cinereus:86,Desmognathus_fuscus:86):23):72,Ambystoma_maculatum:181):13,Cryptobranchus_alleganiensis:194);")
+sal_sub_size <- c(Eurycea_bislineata = 3.75, Plethodon_cinereus = 3.81,
+              Desmognathus_fuscus = 4.02, Ambystoma_maculatum = 4.40,
+              Cryptobranchus_alleganiensis = 5.73)
+```
+
+In lecture 21, we saw that the likelihood of the trait values at the tips of
+a tree under Brownian motion comes from a multivariate normal distribution
+with a mean of $z_0$ (the trait value at the root) and a variance-covariance
+matrix of $\sigma^2\mathbf{C}$. The function below calculates the log of this
+likelihood. Run the chunk to define it:
+
+```{r}
+bm_loglik <- function(x, C, sigma2, z0) {
+  n <- length(x)
+  V <- sigma2 * C   # expected variances and covariances of the tip values
+  d <- x - z0       # difference of each tip value from the root state
+  as.numeric(-0.5 * t(d) %*% solve(V) %*% d -
+               0.5 * determinant(V)$modulus - 0.5 * n * log(2 * pi))
+}
+```
+
+Calculate $\mathbf{C}$ for the subtree with `ape::vcv()`. The
+maximum-likelihood estimate of $z_0$ is a weighted average of the tip values
+that accounts for their shared ancestry, which you can calculate with
+`sum(solve(C) %*% sub_size) / sum(solve(C))` (`solve()` inverts a matrix, and
+`%*%` is matrix multiplication). Calculate $\hat{z}_0$, then use `bm_loglik()`
+and `sapply()` to calculate the log-likelihood of values of $\sigma^2$ from
+0.0005 to 0.03 in steps of 0.0001, holding $z_0$ at its estimate. Plot this
+likelihood surface, and report the value of $\sigma^2$ with the highest
+log-likelihood:
+
+```{r}
+```
+
+For Brownian motion, we don't need to search the likelihood surface, since
+there is an analytical solution for the maximum-likelihood estimate:
+
+$$\hat\sigma^2_{ML} = \frac{(\mathbf{x} - \hat{z}_0)^T\mathbf{C}^{-1}(\mathbf{x} - \hat{z}_0)}{n}$$
+
+where $\mathbf{x}$ is the vector of tip values and $n$ is the number of
+species. Calculate $\hat\sigma^2_{ML}$ for the subtree (`t()` transposes a
+vector or matrix). Then use `ape::pic()` to calculate $\hat\sigma^2_{PIC}$ as
+you did in Lab 11, and report the ratio of the two estimates:
+
+```{r}
+```
+
+Does the analytical estimate of $\hat\sigma^2_{ML}$ match the peak of your
+likelihood surface? What is the relationship between $\hat\sigma^2_{ML}$ and
+$\hat\sigma^2_{PIC}$ in terms of the number of species? What would you expect to 
+happen to the difference between the two estimates as more species are added to 
+the tree? You can check your answer when you analyze the full tree in the next 
+section.
+
+```
+```
+
+## Body size evolution in salamanders
+
+Load the full tree and dataset as `sal_tree` and `sal_data`. Store the
+natural log of SVL in a named vector called `log_svl`, with names matching
+the tip labels and in the same order as `sal_tree$tip.label`. Report the
+number of species, the age of the root, and the smallest and largest species
+in the dataset. Then calculate the independent contrasts for `log_svl` on the
+full tree, and use them to calculate $\hat\sigma^2_{PIC}$ and
+$\hat\sigma^2_{ML}$:
+
+```{r}
+```
+
+Use `bm_loglik()` to calculate the likelihood surface for the full tree, for
+values of $\sigma^2$ from 0.002 to 0.0045 in steps of 0.00001 (again holding
+$z_0$ at its maximum-likelihood estimate). A common rule of thumb is that
+parameter values with a log-likelihood within 2 units of the maximum are
+well supported by the data. Report the maximum log-likelihood for the full
+tree, and the range of values of $\sigma^2$ that meet this criterion for the
+full tree and for the five-species subtree:
+
+```{r}
+```
+
+How does the range of well-supported values of $\sigma^2$ differ between the
+two trees, and why? Under Brownian motion, the trait is not expected to
+change on average along any lineage. In what sense, then, is $\sigma^2$ an
+evolutionary rate?
+
+```
+```
+
+So far, we've assumed that a single rate applies to the whole tree. Has body
+size evolved at a different rate in the lungless salamanders, by far the
+largest family, than in other salamanders? In lecture 22, we discussed a
+simple way to compare rates of evolution between parts of a tree, by
+comparing the absolute values of their standardized contrasts with a
+non-parametric test. The code below finds the internal nodes that belong to
+the lungless salamanders. Run the chunk to store them:
+
+```{r}
+pleth_tips <- sal_data$species[sal_data$family == "Plethodontidae"]
+pleth_root <- getMRCA(sal_tree, pleth_tips)
+pleth_nodes <- c(pleth_root, Descendants(sal_tree, pleth_root, type = "all"))
+pleth_nodes <- as.character(pleth_nodes[pleth_nodes > Ntip(sal_tree)])
+```
+
+`pic()` names each contrast by its node number, so you can split your
+contrasts into the two groups using `names()` and `%in%`. Calculate
+$\hat\sigma^2_{PIC}$ separately for the lungless salamanders and for all
+other salamanders, make a boxplot of the absolute values of the contrasts in
+the two groups, and compare them with a Mann-Whitney U test
+(`wilcox.test()`). Then find the node with the largest absolute contrast in
+the whole tree, report which species descend from it
+(`extract.clade(sal_tree, node)$tip.label`, where `node` is a number rather
+than text, so `as.numeric()` will be useful), and recalculate
+$\hat\sigma^2_{PIC}$ for its group with that one contrast left out:
+
+```{r}
+```
+
+Do the rate estimates and the Mann-Whitney U test lead you to the same
+conclusion about whether the two groups evolve at different rates? How much
+does the comparison depend on the single largest contrast, and why can one
+contrast have such a large effect on $\hat\sigma^2$? Suggest one biological
+and one methodological explanation for a contrast this large.
+
+```
+```
+
+## The Mk model
+
+Next, we'll turn to developmental mode, which is coded in the `development`
+column of the dataset as either `larval` (an aquatic larval stage) or
+`direct` (direct development). The simplest model for this character is an
+Mk model with two states and a single transition rate, $q$. Run the chunk
+below to create the transition rate matrix $\mathbf{Q}$ for $q = 0.002$
+transitions per million years:
+
+```{r}
+q <- 0.002
+Q <- matrix(c(-q, q, q, -q), nrow = 2, byrow = TRUE,
+            dimnames = list(c("direct", "larval"), c("direct", "larval")))
+```
+
+In lecture 23, we saw that the transition probabilities over a branch of
+length $t$ are given by $\mathbf{P}(t) = e^{\mathbf{Q}t}$. Use the matrix
+exponential function `expm::expm()` to calculate $\mathbf{P}(t)$ for a branch
+of 86 million years (`expm::expm(Q * 86)`), and check it against the
+analytical solutions from lecture, $p_{ii}(t) = \frac{1}{k} + \frac{k-1}{k}e^{-kqt}$
+and $p_{ij}(t) = \frac{1}{k} - \frac{1}{k}e^{-kqt}$. Then calculate
+$\mathbf{P}(t)$ for branches of 1, 100, and 10,000 million years:
+
+```{r}
+```
+
+Explain in words what the value in the `direct` row and `larval` column of
+$\mathbf{P}(86)$ means, and how it differs from $q$. What happens to
+$\mathbf{P}(t)$ on very short and very long branches? What does the result
+for long branches imply about how much the state of a living species can
+tell us about its distant ancestors?
+
+```
+```
+## Life cycle evolution in salamanders
+
+Plot the full salamander tree (`plotTree()` with `type = "fan"` and `ftype = "off"`), 
+and mark the directdevelopers at the tips with
+`tiplabels(pch = 16, cex = 0.8, col = ifelse(sal_data$development == "direct", "black", NA))`.
+Then use `fitMk()` with `model = "ER"` (equal rates) to find the maximum-likelihood
+estimate of $q$ for the full tree, and report the estimate and its
+log-likelihood:
+
+```{r}
+```
+
+The function below returns the log-likelihood of the full dataset for a
+given value of $q$. Run the chunk to define it:
+
+```{r}
+mk_loglik <- function(q) {
+  Q <- matrix(c(-q, q, q, -q), nrow = 2, byrow = TRUE,
+              dimnames = list(c("direct", "larval"), c("direct", "larval")))
+  as.numeric(logLik(fitMk(sal_tree, dev, model = "ER", fixedQ = Q)))
+}
+```
+
+Use `mk_loglik()` to calculate and plot the likelihood surface for values of
+$q$ from 0.00005 to 0.002 in steps of 0.00005, and report the range of
+values with a log-likelihood within 2 units of the maximum. Then calculate
+the number of transitions we would expect across the whole tree under your
+estimate of $q$, which is $q$ multiplied by the total length of all the
+branches in the tree:
+
+```{r}
+```
+
+Compare the range of well-supported values for $q$ with the range you found
+for $\sigma^2$ on the same tree. Why is one rate estimated so much more
+precisely than the other, even though both come from the same 190 species?
+
+```
+```
+Direct developers are all found in one family (Plethodontidae). 
+Is this pattern evidence against the Mk model, or is it what we would expect 
+under a low rate of change? Explain your reasoning.
+
+```
+```
+## Body size and developmental mode
+
+Finally, we'll put the two characters together and ask whether species with
+different developmental modes differ in body size. In lecture 21, we saw
+that phylogenetic generalized least squares (PGLS) is a regression in which
+the residuals are not assumed to be independent, but to have the variances
+and covariances expected under Brownian motion. Add `log_svl` to `sal_data`
+as a new column, and fit an ordinary regression with
+`lm(log_svl ~ development, data = sal_data)`. Then fit two PGLS models with
+`gls()`: one with only an intercept (`log_svl ~ 1`), and one with
+developmental mode as a predictor. For both, add the arguments
+`correlation = corBrownian(1, phy = sal_tree, form = ~species)` and
+`method = "ML"`. Report the intercept and log-likelihood of the
+intercept-only model, and use `summary()` to report the slope, standard
+error, and p-value for developmental mode from the ordinary regression and
+from PGLS:
+
+```{r}
+```
+
+Compare the intercept and log-likelihood of the intercept-only PGLS model
+with $\hat{z}_0$ and the maximum log-likelihood you found for the full tree.
+What does this tell you about how PGLS is related to the Brownian motion
+model? How do the slope, its standard error, and its p-value differ between
+the ordinary regression and PGLS, and why? Given the number of transitions
+you estimated in the previous section, how much weight would you put on the
+PGLS result?
+
+```
+```
